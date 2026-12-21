@@ -604,7 +604,7 @@ def create_app(db: Database | None = None, start_worker: bool = True) -> FastAPI
             "source": rng.choice(["website", "google_ads", "facebook", "referral"]),
         }
         payload["travel_date"] = date.fromordinal(payload["travel_date"]).isoformat()
-        return {"accepted": True, "event_id": c.emit("lead.intake", payload), "name": name}
+        return {"accepted": True, "event_id": c.emit("lead.intake", payload), "name": name, "email": payload["email"]}
 
     app.include_router(ui)
 

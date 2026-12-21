@@ -459,7 +459,7 @@
       $("#engText").textContent = live ? "n8n online" : "n8n idle (wakes on demand)";
     } catch { /* ignore */ }
   }
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", () => { if (!location.hash.startsWith("#/leads/") && drawer.classList.contains("open")) { drawer.classList.remove("open"); S.leadId = null; } render(); });
   $("#globalSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") go("leads", { q: e.target.value.trim() }); });
   $("#menuBtn").addEventListener("click", () => $("#side").classList.toggle("open"));
   $("#logout").addEventListener("click", async () => { await post("/api/auth/logout"); location.href = "/login"; });
@@ -469,7 +469,7 @@
       const r = await post("/api/demo/enquiry");
       toast(`Enquiry from ${r.name} sent to n8n — watch it get scored, assigned and welcomed`);
       const check = async (n) => {
-        const leads = await api(`/api/leads?q=${encodeURIComponent(r.name)}&limit=5`);
+        const leads = await api(`/api/leads?q=${encodeURIComponent(r.email)}&limit=5`);
         if (leads.length) { render(); openLead(leads[0].id); return; }
         if (n > 0) setTimeout(() => check(n - 1), 1500);
         else toast("Still processing — the automation engine may be waking up. Refresh in a moment.");
