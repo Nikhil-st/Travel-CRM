@@ -4,6 +4,21 @@ set -eu
 TD="${TD_ROOT:-/td}"
 export TD_WORKFLOWS_DIR="$TD/workflows" TD_CREDENTIALS_FILE="$TD/credentials.json" TD_TMP=/tmp/td
 
+# accept a single DATABASE_URL (same value as the CRM) and split it for n8n
+if [ -n "${DATABASE_URL:-}" ]; then
+  eval "$(node -e '
+    const u = new URL(process.env.DATABASE_URL);
+    const q = (s) => "\x27" + String(s).replace(/\x27/g, "\x27\\\x27\x27") + "\x27";
+    console.log("export DB_TYPE=postgresdb");
+    console.log("export DB_POSTGRESDB_HOST=" + q(u.hostname));
+    console.log("export DB_POSTGRESDB_PORT=" + q(u.port || 5432));
+    console.log("export DB_POSTGRESDB_DATABASE=" + q(decodeURIComponent(u.pathname.slice(1))));
+    console.log("export DB_POSTGRESDB_USER=" + q(decodeURIComponent(u.username)));
+    console.log("export DB_POSTGRESDB_PASSWORD=" + q(decodeURIComponent(u.password)));
+  ')"
+  export DB_POSTGRESDB_SCHEMA="${DB_POSTGRESDB_SCHEMA:-n8n}"
+fi
+
 : "${AUTOMATION_KEY:?AUTOMATION_KEY must be set}"
 : "${CRM_URL:?CRM_URL must be set}"
 
