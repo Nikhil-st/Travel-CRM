@@ -1,0 +1,520 @@
+{
+  "id": "td01LeadCapture0",
+  "name": "01 · Lead capture & qualification",
+  "active": true,
+  "nodes": [
+    {
+      "id": "68f850f3-ba22-50de-86ca-cfa7e33221a6",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 01 · Lead capture & qualification\nTriggered by the CRM event outbox for every enquiry (website form, manual entry, simulator).\n\n**Validate → score → de-duplicate → assign (load-balanced round robin) → welcome on WhatsApp + email → alert agent → 15-minute call task.**\n\nA failure anywhere returns HTTP 500: the CRM keeps the event and re-delivers it with backoff, so no enquiry is ever lost.",
+        "width": 560,
+        "height": 220,
+        "color": 4
+      }
+    },
+    {
+      "id": "d807d77f-fee4-5005-ab04-76e1d2eed845",
+      "name": "CRM event: lead.intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "2c00e70d-0c09-531e-9bf4-f994676b4e77",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "11052dd3-e835-5a06-a8a0-67af2db51a20",
+      "name": "Qualify lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "jsCode": "// Validate, normalise and score the enquiry. Rules live here so sales ops can tune them in n8n.\nconst b = $json.body || {};\nconst clean = s => (s == null ? '' : String(s).trim());\nconst name = clean(b.name).replace(/\\s+/g, ' ').slice(0, 120);\nlet phone = clean(b.phone).replace(/[^\\d+]/g, '');\nif (phone && !phone.startsWith('+')) phone = phone.length === 10 ? '+1' + phone : (phone.length === 11 && phone[0] === '1' ? '+' + phone : '+' + phone);\nif (phone && !/^\\+\\d{8,15}$/.test(phone)) phone = '';\nconst email = clean(b.email).toLowerCase();\nconst emailOk = /^[^@\\s]+@[^@\\s]+\\.[a-z]{2,}$/.test(email);\nconst problems = [];\nif (name.length < 2) problems.push('name is required');\nif (!phone && !emailOk) problems.push('a valid phone or email is required');\n\n// ---- lead score (0-100) with reasons the agent can read\nconst reasons = []; let score = 0;\nconst srcW = { referral: 25, phone: 20, whatsapp: 18, website: 15, partner: 15, google_ads: 12, facebook: 8, instagram: 8 };\nconst source = clean(b.source) || 'website';\nscore += srcW[source] ?? 5; reasons.push(`source ${source} +${srcW[source] ?? 5}`);\nconst pax = Math.max(1, Math.min(50, parseInt(b.pax || 1, 10) || 1));\nconst budget = Number(b.budget || 0);\nconst per = budget / pax;\nif (per >= 3000) { score += 25; reasons.push('budget ≥ $3,000 pp +25'); }\nelse if (per >= 1500) { score += 15; reasons.push('budget ≥ $1,500 pp +15'); }\nelse if (per >= 700) { score += 8; reasons.push('budget ≥ $700 pp +8'); }\nif (b.travel_date) {\n  const days = Math.round((new Date(b.travel_date) - new Date()) / 864e5);\n  if (days >= 0 && days <= 30) { score += 20; reasons.push('travelling within 30 days +20'); }\n  else if (days > 30 && days <= 90) { score += 10; reasons.push('travelling within 90 days +10'); }\n}\nif (pax >= 4) { score += 10; reasons.push('group of 4+ +10'); }\nif (phone && emailOk) { score += 10; reasons.push('phone and email given +10'); }\nif (clean(b.notes).length > 25) { score += 5; reasons.push('detailed request +5'); }\nscore = Math.min(100, score);\nconst temperature = score >= 70 ? 'hot' : score >= 45 ? 'warm' : 'cold';\n\nreturn { json: {\n  valid: problems.length === 0, problems,\n  lead: { ...b, name, phone: phone || null, email: emailOk ? email : null, pax, source,\n          score, temperature, score_reasons: reasons },\n  event_id: b.event_id ?? null,\n} };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "0989126c-de84-5e22-af19-9a78557c627d",
+      "name": "Valid enquiry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "70147d0a-b0d5-57bb-a605-802be3b4f223",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "74962ecf-7981-5b81-8d68-9b45171367f6",
+      "name": "Rejected (invalid)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { accepted: false, problems: $json.problems } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "74d7464b-31f5-512c-8713-1d99312558ac",
+      "name": "Create or merge lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/leads/upsert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.lead) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d306469f-6d50-50c4-890e-69f0a859cd89",
+      "name": "New lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5943272f-1bb0-569d-8774-3e2ff1782509",
+              "leftValue": "={{ $json.created }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "70253bfc-fa86-57ad-b218-dff3a8ed321a",
+      "name": "Assign agent (round robin)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/leads/{{ $json.lead.id }}/assign",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4c24a615-c979-561f-a3ee-cdde0f74d008",
+      "name": "Welcome + agent alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "const lead = $('Create or merge lead').first().json.lead;\nreturn [\n  { json: { template: 'welcome', lead_id: lead.id, channels: ['whatsapp', 'email'], workflow: $workflow.name } },\n  { json: { template: 'agent_new_lead', lead_id: lead.id, channels: ['whatsapp'], workflow: $workflow.name } },\n];"
+      }
+    },
+    {
+      "id": "7d84cdcf-5aed-507c-a2eb-327cf85eb307",
+      "name": "Send messages",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        68.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "3d6d6c88-d078-5110-8746-8f8f3c5885f9",
+      "name": "Open 15-min call task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/tasks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ lead_id: $('Create or merge lead').first().json.lead.id, title: 'Call new lead within 15 min', due_in_minutes: 15, assignee: 'agent', priority: $('Create or merge lead').first().json.lead.temperature === 'hot' ? 'high' : 'normal' }) }}"
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "cd74c9b4-0a9b-5ad7-b749-bb6b0cc4cfa4",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'lead-intake', status: 'success', items: 1, execution_id: $execution.id, note: 'new lead ' + $('Create or merge lead').first().json.lead.ref + ' → ' + $('Assign agent (round robin)').first().json.agent.name }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "cdc4405e-7f26-54a8-81b2-f21a8acfccc5",
+      "name": "Accepted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { accepted: true, lead: $('Create or merge lead').first().json.lead.ref, agent: $('Assign agent (round robin)').first().json.agent.name } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "9eee6fb8-b353-5e5f-a6bd-40c2009e649b",
+      "name": "Record duplicate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        306.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'lead-intake', status: 'success', items: 1, execution_id: $execution.id, note: 'repeat enquiry merged into ' + $json.lead.ref }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "3890269d-4f81-5219-84e0-b52248d2a578",
+      "name": "Merged",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        306.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { accepted: true, duplicate: true, lead: $('Create or merge lead').first().json.lead.ref } }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "CRM event: lead.intake": {
+      "main": [
+        [
+          {
+            "node": "Qualify lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify lead": {
+      "main": [
+        [
+          {
+            "node": "Valid enquiry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid enquiry?": {
+      "main": [
+        [
+          {
+            "node": "Create or merge lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected (invalid)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create or merge lead": {
+      "main": [
+        [
+          {
+            "node": "New lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New lead?": {
+      "main": [
+        [
+          {
+            "node": "Assign agent (round robin)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign agent (round robin)": {
+      "main": [
+        [
+          {
+            "node": "Welcome + agent alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Welcome + agent alert": {
+      "main": [
+        [
+          {
+            "node": "Send messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send messages": {
+      "main": [
+        [
+          {
+            "node": "Open 15-min call task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open 15-min call task": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record duplicate": {
+      "main": [
+        [
+          {
+            "node": "Merged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "596aec06-a54d-5705-a57f-fea6d9d23112",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

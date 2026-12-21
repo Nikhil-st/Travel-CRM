@@ -1,0 +1,417 @@
+{
+  "id": "td12WinBack00000",
+  "name": "12 · Win-back campaign",
+  "active": true,
+  "nodes": [
+    {
+      "id": "787ca966-7972-5698-919d-8120d7c5fd6f",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 12 · Win-back campaign\nMondays 11:00. Lost leads (30+ days) and past customers (90+ days) get one WhatsApp offer per 90 days.\nOpted-out customers are never contacted; quiet hours are respected.",
+        "width": 560,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "484b604f-aeb1-5a19-91f8-ba6ba1ab9259",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        68.0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 11 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8e365555-8964-5abd-9643-a8ebc77d2e99",
+      "name": "Run now (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        306.0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-winback",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "e961c7e2-1fb6-5a09-8ca2-d2bad0004bf0",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "bb0af74e-dcd2-5b36-b24b-593c5ac8defa",
+      "name": "Get due work",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL }}/api/automation/winback-candidates",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "ea921106-1f9b-5e4a-bf61-a24a8254b19e",
+      "name": "One item per job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "// one item per piece of due work; none → nothing downstream runs\nreturn ($json.items || []).map(i => ({ json: i }));"
+      }
+    },
+    {
+      "id": "48aa03a1-25fa-5747-8fab-bdf02a8b62c8",
+      "name": "Send now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        68.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "928d38e5-87b5-5144-9b58-20f5b12445de",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "send",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "3e9d4292-a97c-506f-8ebd-16ada35f7bae",
+      "name": "Win-back message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        34.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'winback', lead_id: $json.lead_id, channels: ['whatsapp'], vars: {  }, workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "5ed25912-0ac3-52c7-9ac0-74860b5044dd",
+      "name": "Send win-back",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        34.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "20a696a4-262f-5835-b1db-ac91ee3333e0",
+      "name": "Contacted leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        34.0
+      ],
+      "parameters": {
+        "jsCode": "return $('Win-back message').all().map(i => ({ json: { lead_id: i.json.lead_id } }));"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "fd6b6ec7-18d2-50d1-8f26-925e354d3026",
+      "name": "Mark contacted",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        34.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/winback/{{ $json.lead_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2a9d2842-c7a8-5322-86fa-a866d97efbe4",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "const items = $('Get due work').first().json.items || [];\n\nreturn { json: { items: items.length, summary: `Win-back: ${items.filter(i => i.action === 'send').length} contacted, ${items.filter(i => i.action === 'defer').length} deferred (quiet hours)` } };"
+      }
+    },
+    {
+      "id": "3ca2be43-35f3-5824-bd9a-356a9ef1981a",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'winback', status: 'success', items: $json.items, execution_id: $execution.id, note: $json.summary }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "7d731562-4878-50e1-b721-a7cfae71deae",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Summary').first().json }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due work": {
+      "main": [
+        [
+          {
+            "node": "One item per job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per job": {
+      "main": [
+        [
+          {
+            "node": "Send now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send now?": {
+      "main": [
+        [
+          {
+            "node": "Win-back message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Win-back message": {
+      "main": [
+        [
+          {
+            "node": "Send win-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send win-back": {
+      "main": [
+        [
+          {
+            "node": "Contacted leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contacted leads": {
+      "main": [
+        [
+          {
+            "node": "Mark contacted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "13e07e7a-c363-5c5a-8197-09a839180b52",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

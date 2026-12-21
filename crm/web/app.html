@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TripDesk CRM</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=2">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <a class="logo" href="#/dashboard"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0ea5a4"/><path d="M7 19l18-8-7 13-2-5z" fill="#fff"/></svg><span>TripDesk CRM<small>Sales &amp; automation</small></span></a>
+    <nav class="nav" id="nav">
+      <a href="#/dashboard" data-r="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</a>
+      <a href="#/pipeline" data-r="pipeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Pipeline</a>
+      <a href="#/leads" data-r="leads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.8.8 3 2.6 3.5 5.2"/></svg>Leads</a>
+      <a href="#/bookings" data-r="bookings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9.5L21 4l-5 16-3.5-6.5z"/><path d="M12.5 13.5L21 4"/></svg>Bookings</a>
+      <a href="#/inbox" data-r="inbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H8l-4 4z"/></svg>Messages</a>
+      <a href="#/tasks" data-r="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l2.5 2.5L16 9"/><rect x="3.5" y="3.5" width="17" height="17" rx="3"/></svg>Tasks <span class="badge" id="taskBadge" hidden></span></a>
+      <a href="#/automations" data-r="automations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Automations <span class="badge" id="errBadge" hidden></span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="eng"><span class="dotlive" id="engDot"></span><span id="engText">Automation engine</span></div>
+      <a href="/n8n" target="_blank" id="n8nLink" rel="noopener" style="color:#9fbad0">Open n8n editor ↗</a> ·
+      <a href="/api/docs" target="_blank" rel="noopener" style="color:#9fbad0">API</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <button class="btn sm menu-btn" id="menuBtn" aria-label="Menu">☰</button>
+      <h1 id="title">Dashboard</h1>
+      <div class="grow"></div>
+      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="globalSearch" placeholder="Search leads, phone, LD-…" aria-label="Search leads"></div>
+      <button class="btn accent" id="btnSimulate" title="Push a realistic enquiry through the full n8n intake">+ Simulate enquiry</button>
+      <div class="user"><div class="avatar" id="avatar">–</div><span id="userName"></span><button class="btn sm" id="logout">Sign out</button></div>
+    </header>
+    <main class="content" id="view" aria-live="polite"></main>
+  </div>
+</div>
+
+<div class="drawer" id="drawer" aria-hidden="true">
+  <div class="scrim" data-close></div>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="leadTitle"><div id="drawerBody"></div></section>
+</div>
+<div id="modalRoot"></div>
+<div class="toasts" id="toasts" aria-live="assertive"></div>
+<script src="/static/app.js?v=2"></script>
+</body>
+</html>

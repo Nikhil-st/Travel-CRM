@@ -1,0 +1,455 @@
+{
+  "id": "td08PaymentRemnd",
+  "name": "08 · Balance reminders",
+  "active": true,
+  "nodes": [
+    {
+      "id": "5815ee30-0da0-5fcb-86d8-ecbb7a8ce3b1",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 08 · Balance reminders\nDaily 10:00. Balance due within 3 days → reminder by email + WhatsApp.\nBalance overdue → high-priority task for the agent. Each notice is sent once per booking.",
+        "width": 560,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "5066d449-1820-5913-a95f-b0b8b1158f88",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        68.0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "63d46fe2-d051-5976-9ef3-8ed2f3648105",
+      "name": "Run now (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        306.0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-payment-reminders",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "81352495-24be-5f5b-b098-9d9737a9542c",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "de9b7700-42fe-5c0b-b868-fdc8b5285746",
+      "name": "Get due work",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL }}/api/automation/payments-due",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "f6ac818c-f844-5346-9cc1-88a1ec98ca0e",
+      "name": "One item per job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "// one item per piece of due work; none → nothing downstream runs\nreturn ($json.items || []).map(i => ({ json: i }));"
+      }
+    },
+    {
+      "id": "1dcf5b48-b03a-5c9d-9d29-80df66332151",
+      "name": "Which notice?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        68.0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "95a8189f-6fe7-53c3-b582-44610ee2edd5",
+                    "leftValue": "={{ $json.notice }}",
+                    "rightValue": "balance_reminder",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "balance_reminder"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4d0f21e0-d24f-5de4-b974-62be79711693",
+                    "leftValue": "={{ $json.notice }}",
+                    "rightValue": "balance_overdue",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "balance_overdue"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "254eaaa3-8d26-5340-9181-490b9a19ce0f",
+      "name": "Mark notice done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/bookings/{{ $json.booking_id }}/notice",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ notice: $json.notice }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9e13f3c2-620f-5805-82c9-f1a647a4a5e6",
+      "name": "Message: balance_reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -68.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'payment_reminder', lead_id: $json.lead_id, booking_id: $json.booking_id, workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "72a9ff1b-c035-5f10-bbf1-a53e4d096e48",
+      "name": "Send balance_reminder",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        -68.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "e6ebb242-48df-535b-8eaa-b57babbc9565",
+      "name": "balance_reminder jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -68.0
+      ],
+      "parameters": {
+        "jsCode": "return $('Message: balance_reminder').all().map(i => ({ json: { booking_id: i.json.booking_id, notice: 'balance_reminder' } }));"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "0b849848-f3c1-5095-a93d-c3a58df42304",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "const items = $('Get due work').first().json.items || [];\n\nreturn { json: { items: items.length, summary: `${items.length} notices: ${Object.entries(items.reduce((a, i) => (a[i.notice] = (a[i.notice] || 0) + 1, a), {})).map(([k, v]) => k + ' ' + v).join(', ') || 'none due'}` } };"
+      }
+    },
+    {
+      "id": "270d15b2-f3d7-5fc2-9d95-6d9bd7582671",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'payment-reminders', status: 'success', items: $json.items, execution_id: $execution.id, note: $json.summary }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "f3e6ef99-573d-5414-aa42-a6dc11d49d34",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Summary').first().json }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due work": {
+      "main": [
+        [
+          {
+            "node": "One item per job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per job": {
+      "main": [
+        [
+          {
+            "node": "Which notice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which notice?": {
+      "main": [
+        [
+          {
+            "node": "Message: balance_reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark notice done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message: balance_reminder": {
+      "main": [
+        [
+          {
+            "node": "Send balance_reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send balance_reminder": {
+      "main": [
+        [
+          {
+            "node": "balance_reminder jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "balance_reminder jobs": {
+      "main": [
+        [
+          {
+            "node": "Mark notice done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "e9e62be9-5eb5-59af-acf4-cb2705c22bd2",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

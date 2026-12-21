@@ -1,0 +1,221 @@
+{
+  "id": "td99ErrorHandler",
+  "name": "99 · Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "7f58568b-01d0-51f5-851f-f794be02092c",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 99 · Error handler\nSet as the *Error workflow* of every other workflow. On any failed execution it:\n1. records the error in the CRM queue (workflow, node, message, link to the execution) — the CRM decides how to retry it,\n2. emails the admin (deduplicated: one alert per error per 10 minutes).\nRetries are performed by *98 · Retry failed jobs*.",
+        "width": 560,
+        "height": 220,
+        "color": 3
+      }
+    },
+    {
+      "id": "12f0c7e4-7780-57f9-b0b1-77bdb05025ab",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ef6dca57-aa6b-532b-8ae2-e43266931f26",
+      "name": "Normalise error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        170
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.execution || {}; const wf = $json.workflow || {};\nconst err = e.error || $json.trigger?.error || {};\nreturn { json: {\n  workflow: wf.name || 'unknown', node: e.lastNodeExecuted || err.node?.name || null,\n  message: String(err.message || err.description || 'Unknown error').slice(0, 1000),\n  execution_id: e.id ? String(e.id) : null, execution_url: e.url || null,\n} };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "b0d65860-95c9-576d-a822-f28e58ed4ea3",
+      "name": "Record in CRM error queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/errors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "60714880-3874-5d54-8661-84fc6fcb160e",
+      "name": "New error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "711ce1f1-eef0-57aa-af63-9780803cb4ed",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "94426ad3-f6f6-5d7e-8483-c62ade05089d",
+      "name": "Alert email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        136.0
+      ],
+      "parameters": {
+        "jsCode": "const e = $('Normalise error').item.json;\nreturn { json: { template: 'error_alert', channels: ['email'], workflow: $workflow.name,\n  vars: { workflow: e.workflow, node: e.node || '—', error: e.message, execution_url: e.execution_url || '—',\n          retry_note: $json.retry_target ? 'automatic (' + $json.retry_target + ')' : 'manual — no safe automatic retry' } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "ec910c77-22d1-5bd6-9335-0e7a88679dd2",
+      "name": "Email admin",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        136.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Normalise error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise error": {
+      "main": [
+        [
+          {
+            "node": "Record in CRM error queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record in CRM error queue": {
+      "main": [
+        [
+          {
+            "node": "New error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New error?": {
+      "main": [
+        [
+          {
+            "node": "Alert email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert email": {
+      "main": [
+        [
+          {
+            "node": "Email admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "versionId": "15483d7f-32be-50cb-a51e-f79d09c24b44",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

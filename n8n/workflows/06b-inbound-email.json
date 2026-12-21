@@ -1,0 +1,257 @@
+{
+  "id": "td06bEmailProcss",
+  "name": "06b · Inbound email processor",
+  "active": true,
+  "nodes": [
+    {
+      "id": "e7fefb77-e11b-5714-a966-85f6d3c192f1",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 06b · Inbound email processor\nShared by the Gmail trigger (06) and a webhook for any other mail provider.\nMatches the sender to a lead, logs the reply, pauses follow-ups, opens a reply task and alerts the agent.",
+        "width": 520,
+        "height": 170,
+        "color": 4
+      }
+    },
+    {
+      "id": "64bc471c-9461-5781-bced-b2ec8a3373f6",
+      "name": "Called by 06 · Gmail trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        102.0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0670f754-e386-55e6-924c-d7ecbbcde6c0",
+      "name": "Inbound email webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        340
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inbound-email",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "webhookId": "014e9421-cf7d-5f49-91b6-113838f7889c",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "1033284c-f990-50ee-985f-e14e993b7696",
+      "name": "Normalise email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "jsCode": "// Normalise a Gmail message (or a generic webhook payload) into { sender, subject, text }.\nconst j = $json.body && $json.body.sender ? $json.body : $json;\nconst from = j.sender || j.from?.value?.[0]?.address || j.from?.text || j.From || '';\nconst text = j.text || j.textPlain || j.snippet || '';\nconst reply = String(text).split(/\\nOn .+wrote:\\n/)[0].trim();   // drop quoted history\nreturn { json: { channel: 'email', sender: from, subject: j.subject || j.Subject || null,\n                 text: reply.slice(0, 4000), provider_id: j.id || j.messageId || null } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "9b1a6e21-bd9c-59cb-9f7a-46c8c75f5027",
+      "name": "Record on lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/inbound",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'email', sender: $json.sender, subject: $json.subject, text: $json.text, provider_id: $json.provider_id }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "617ca182-81d8-5e10-b116-3ff4fb316d58",
+      "name": "Customer matched?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        170
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a4e74e2e-2e33-5f2e-9089-debb97e9f6cb",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "notify_agent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b3cedbef-1460-53bd-9564-13882b7cd473",
+      "name": "Agent alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        102.0
+      ],
+      "parameters": {
+        "jsCode": "const src = $('Normalise email').item.json;\nreturn { json: { template: 'agent_inbound_reply', lead_id: $json.lead_id, channels: ['whatsapp'], workflow: $workflow.name,\n  vars: { inbound_text: (src.subject ? src.subject + ': ' : '') + String(src.text).slice(0, 250), channel_label: 'email' } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "8f32f6e8-7502-5a61-8b47-aca496ca06f5",
+      "name": "Send",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        102.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Called by 06 · Gmail trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalise email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inbound email webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalise email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise email": {
+      "main": [
+        [
+          {
+            "node": "Record on lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record on lead": {
+      "main": [
+        [
+          {
+            "node": "Customer matched?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer matched?": {
+      "main": [
+        [
+          {
+            "node": "Agent alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent alert": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "a1136352-ee8a-530c-b493-4351e114896b",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

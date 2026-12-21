@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan your trip · TripDesk</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/public.css?v=1"></head>
+<body><main class="pub"><div class="brand"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0ea5a4"/><path d="M7 19l18-8-7 13-2-5z" fill="#fff"/></svg><span>TripDesk<small>Flights · Holidays · Hotels · Cruises</small></span></div>
+<section class="box" id="box"><h1>Tell us about your trip</h1><p class="lead">A travel expert will call you within 15 minutes during business hours.</p>
+<form id="f" novalidate>
+<label class="field">Full name<input name="name" required minlength="2" maxlength="120" autocomplete="name"></label>
+<div class="two"><label class="field">Phone (WhatsApp)<input name="phone" type="tel" autocomplete="tel" placeholder="+1 212 555 0123"></label>
+<label class="field">Email<input name="email" type="email" autocomplete="email"></label></div>
+<div class="two"><label class="field">What do you need?<select name="trip_type"><option value="holiday">Holiday package</option><option value="flight">Flights</option><option value="hotel">Hotel</option><option value="cruise">Cruise</option></select></label>
+<label class="field">Destination<input name="destination" maxlength="120" placeholder="e.g. Bali"></label></div>
+<div class="two"><label class="field">Departure date<input name="travel_date" type="date"></label><label class="field">Return date<input name="return_date" type="date"></label></div>
+<div class="two"><label class="field">Travellers<input name="pax" type="number" min="1" max="50" value="2"></label><label class="field">Total budget (USD)<input name="budget" type="number" min="0" step="50"></label></div>
+<label class="field">Anything we should know?<textarea name="notes" rows="3" maxlength="2000" placeholder="Occasion, hotel preferences, flexibility…"></textarea></label>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<div class="err" id="err" role="alert"></div>
+<button class="btn primary" style="justify-content:center;padding:11px">Get my free quote</button>
+<p class="dim" style="font-size:12px;margin:0">By submitting you agree to be contacted by phone, WhatsApp and email about this trip. Reply STOP anytime to opt out.</p></form></section></main>
+<script>
+const f=document.getElementById("f"),err=document.getElementById("err");
+f.addEventListener("submit",async e=>{e.preventDefault();err.textContent="";
+const d=Object.fromEntries(new FormData(f));if(!d.phone&&!d.email){err.textContent="Please give a phone number or email so we can reach you.";return}
+for(const k of Object.keys(d))if(d[k]==="")delete d[k];if(d.pax)d.pax=+d.pax;if(d.budget)d.budget=+d.budget;
+const b=f.querySelector("button");b.disabled=true;
+const r=await fetch("/api/public/enquiry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});const j=await r.json().catch(()=>({}));
+if(r.ok){document.getElementById("box").innerHTML='<div class="ok"><h1 style="font-size:19px">Thank you, '+String(d.name).split(" ")[0].replace(/[<>&]/g,"")+'! 🎉</h1><p style="margin:6px 0 0">'+(j.message||"We will be in touch shortly.")+' Keep an eye on WhatsApp and your inbox.</p></div>'}
+else{err.textContent=typeof j.detail==="string"?j.detail:"Please check the form and try again.";b.disabled=false}});
+</script></body></html>

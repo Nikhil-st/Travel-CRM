@@ -1,0 +1,424 @@
+{
+  "id": "td10PostTrip0000",
+  "name": "10 · Post-trip feedback",
+  "active": true,
+  "nodes": [
+    {
+      "id": "6112e009-5be9-55fd-a3db-d5afdeaa89da",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 10 · Post-trip feedback\nDaily 11:00. The day after return: welcome-home message with a one-tap NPS link (0-10).\nThe trip and lead move to *Completed*. Answers are routed by workflow 11.",
+        "width": 560,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "922d095e-2701-565d-a581-b7cf13744e7d",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        68.0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 11 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c6548a03-9352-5c13-9ee3-3dd874267f4b",
+      "name": "Run now (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        306.0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-post-trip",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "8275ec26-8927-5946-8de3-20eb7ff2c20e",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "527c6f7b-5f87-52b5-8ab2-9594428a4743",
+      "name": "Get due work",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL }}/api/automation/posttrip-due",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "b1817b8a-1f45-57ea-b47d-30c86f34f26d",
+      "name": "One item per job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "// one item per piece of due work; none → nothing downstream runs\nreturn ($json.items || []).map(i => ({ json: i }));"
+      }
+    },
+    {
+      "id": "bcbc5c8d-cf93-527d-89a5-303568cd9001",
+      "name": "Which notice?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        68.0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d1818014-3798-5a33-aef0-17a1a2f679a6",
+                    "leftValue": "={{ $json.notice }}",
+                    "rightValue": "feedback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "feedback"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2f5c539f-f06a-5b3e-b374-ae6a49002267",
+      "name": "Mark notice done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/bookings/{{ $json.booking_id }}/notice",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ notice: $json.notice }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "22bb7cd4-3b92-5679-86db-6f4ee18a6f0d",
+      "name": "Message: feedback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -68.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'posttrip_feedback', lead_id: $json.lead_id, booking_id: $json.booking_id, workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "fe8bde22-96fb-5218-9ec5-a346558f517d",
+      "name": "Send feedback",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        -68.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "fc724f00-fabe-5a1d-86bc-1549b42d87a9",
+      "name": "feedback jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -68.0
+      ],
+      "parameters": {
+        "jsCode": "return $('Message: feedback').all().map(i => ({ json: { booking_id: i.json.booking_id, notice: 'feedback' } }));"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "cca6c054-8c97-5c88-a7c5-ed8c22f3074e",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "const items = $('Get due work').first().json.items || [];\n\nreturn { json: { items: items.length, summary: `${items.length} notices: ${Object.entries(items.reduce((a, i) => (a[i.notice] = (a[i.notice] || 0) + 1, a), {})).map(([k, v]) => k + ' ' + v).join(', ') || 'none due'}` } };"
+      }
+    },
+    {
+      "id": "7fb13775-6ff4-5fae-867a-7fd89c93b920",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'post-trip', status: 'success', items: $json.items, execution_id: $execution.id, note: $json.summary }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4d94165f-74af-559b-88af-c0d0c1ba77d4",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Summary').first().json }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due work": {
+      "main": [
+        [
+          {
+            "node": "One item per job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per job": {
+      "main": [
+        [
+          {
+            "node": "Which notice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which notice?": {
+      "main": [
+        [
+          {
+            "node": "Message: feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message: feedback": {
+      "main": [
+        [
+          {
+            "node": "Send feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send feedback": {
+      "main": [
+        [
+          {
+            "node": "feedback jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "feedback jobs": {
+      "main": [
+        [
+          {
+            "node": "Mark notice done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "d7e09a1c-7c68-58ab-b8fa-2e770dedb29d",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

@@ -1,0 +1,100 @@
+{
+  "id": "td00Heartbeat000",
+  "name": "00 · Heartbeat",
+  "active": true,
+  "nodes": [
+    {
+      "id": "6a6ab357-efbf-538a-8392-fbaf68eea5ff",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -237.99999999999997
+      ],
+      "parameters": {
+        "content": "Every 5 minutes: tells the CRM the automation engine is alive (dashboard shows online/offline).",
+        "width": 420,
+        "height": 120,
+        "color": 7
+      }
+    },
+    {
+      "id": "e8bb50fd-fd59-526e-ae39-9c96a16bac7f",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4354307e-c569-5e9f-9e85-c3409e41db39",
+      "name": "Heartbeat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/heartbeat",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ engine: 'n8n', version: $env.N8N_VERSION_LABEL || '1.123', workflow_count: 18 }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Heartbeat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "1e4f67ab-dc99-52b8-9be1-1e85bf51aead",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

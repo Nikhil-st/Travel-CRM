@@ -1,0 +1,614 @@
+{
+  "id": "td98RetryFailed0",
+  "name": "98 · Retry failed jobs",
+  "active": true,
+  "nodes": [
+    {
+      "id": "9a11e17d-7fe3-5c4c-867f-40efa5c7be6a",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 98 · Retry failed jobs\nEvery 10 minutes, for errors in the CRM queue that are due (backoff 2 → 4 → 8 min):\n**scheduled workflows** are re-run through their run webhook; **failed CRM events** are re-delivered.\nSuccess resolves the error; the 3rd failure dead-letters it and emails the admin.",
+        "width": 560,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "71e962e4-3bab-5c49-8425-9bed901e7598",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        68.0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a7befe67-73d3-5b3d-a131-27712edafc78",
+      "name": "Run now (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        306.0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-retry-failed",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "3c6e24c8-ff7d-529d-a4fb-fead57def773",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "790ec11a-a0c1-5125-bdc0-96aa2e575131",
+      "name": "Get due work",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL }}/api/automation/retry-plan",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "eddb05d7-73e4-5f39-a52a-6f06fd35ec09",
+      "name": "One item per job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "// one item per piece of due work; none → nothing downstream runs\nreturn ($json.items || []).map(i => ({ json: i }));"
+      }
+    },
+    {
+      "id": "a6876cc0-851a-5a71-956e-60d1bc1eddc4",
+      "name": "Retry how?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        68.0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "15b9d384-67d8-5dcc-a1d7-6ec62f7f4fae",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "run",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "run"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "772d895d-437a-51a4-adce-4cc533712cb0",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "event",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "event"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "50df92d8-0a1e-5528-bf8e-51825dce219f",
+      "name": "Re-run workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -34.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_SELF_URL }}/webhook/{{ $json.path }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ trigger: 'retry', error_id: $json.error_id }) }}"
+      }
+    },
+    {
+      "id": "9688b13c-2869-5e3b-986f-8d21270e94bf",
+      "name": "Run result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -34.0
+      ],
+      "parameters": {
+        "jsCode": "const job = $('One item per job').item.json;\nconst ok = $json.statusCode >= 200 && $json.statusCode < 300;\nreturn { json: { error_id: job.error_id, ok, note: ok ? `re-run succeeded (attempt ${job.attempt})` : `re-run failed: HTTP ${$json.statusCode}` } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "3991db9f-1b6e-52d6-92a2-1a4c8d520044",
+      "name": "Re-deliver event",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/events/{{ $json.event_id }}/redeliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d9f284e5-e0be-515f-8e85-185ea2f80da2",
+      "name": "Event result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        170
+      ],
+      "parameters": {
+        "jsCode": "const job = $('One item per job').item.json; return { json: { error_id: job.error_id, ok: true, note: `event #${job.event_id} re-queued for delivery (attempt ${job.attempt})` } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "5cde6c21-f160-56bd-b503-ceb782dca605",
+      "name": "Report result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        68.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/errors/{{ $json.error_id }}/result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ok: $json.ok, note: $json.note }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "0a360a5b-1325-5318-9181-440a5d621d03",
+      "name": "Gave up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        68.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "181b5f9d-cb34-5271-b71e-761145710417",
+              "leftValue": "={{ $json.alert }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c03d6bda-019f-5067-a389-24c922b129a8",
+      "name": "Dead-letter alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        34.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'error_alert', channels: ['email'], workflow: $workflow.name,\n  vars: { workflow: 'error #' + $json.id, node: '98 · Retry failed jobs', error: 'Gave up after 3 attempts',\n          execution_url: '', retry_note: 'dead-lettered — needs a human' } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "9eb53ceb-572f-5a84-9bc3-dd506fc492ff",
+      "name": "Email admin",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        34.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "1dfb0daf-ad02-5ea9-842e-3f6205cdef30",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "const items = $('Get due work').first().json.items || [];\n\nreturn { json: { items: items.length, summary: `Retry: ${items.length} job(s) retried` } };"
+      }
+    },
+    {
+      "id": "dd6e6c11-adc5-56ec-adcd-b52c06be3c6f",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'retry-failed', status: 'success', items: $json.items, execution_id: $execution.id, note: $json.summary }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "bf8d0d23-3d93-56a6-b072-be11cdf659f7",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Summary').first().json }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due work": {
+      "main": [
+        [
+          {
+            "node": "One item per job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per job": {
+      "main": [
+        [
+          {
+            "node": "Retry how?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry how?": {
+      "main": [
+        [
+          {
+            "node": "Re-run workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-deliver event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-run workflow": {
+      "main": [
+        [
+          {
+            "node": "Run result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run result": {
+      "main": [
+        [
+          {
+            "node": "Report result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-deliver event": {
+      "main": [
+        [
+          {
+            "node": "Event result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event result": {
+      "main": [
+        [
+          {
+            "node": "Report result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report result": {
+      "main": [
+        [
+          {
+            "node": "Gave up?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gave up?": {
+      "main": [
+        [
+          {
+            "node": "Dead-letter alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dead-letter alert": {
+      "main": [
+        [
+          {
+            "node": "Email admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "bfced5cc-286e-5c62-a6e1-727804e6fbb5",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

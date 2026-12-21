@@ -1,0 +1,106 @@
+{
+  "id": "td06GmailTrigger",
+  "name": "06 · Inbound email (Gmail trigger)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "dd925291-e5dc-549f-94f6-33cf2d57107d",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 06 · Inbound email (Gmail trigger)\n**Inactive until Gmail is connected** (a trigger cannot start without its credential).\nConnect the *Gmail account* credential, then switch this workflow on. It polls the inbox every minute and hands\neach new email to *06b · Inbound email processor*.",
+        "width": 520,
+        "height": 180,
+        "color": 3
+      }
+    },
+    {
+      "id": "2419a5aa-6221-5bd4-a1e9-925cb8d5ee36",
+      "name": "New email in inbox",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "INBOX"
+          ],
+          "readStatus": "unread"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tdGmailOAuthCred",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "e19f808e-4caa-536f-9f2c-0217289799c0",
+      "name": "Process inbound email",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        170
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td06bEmailProcss",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New email in inbox": {
+      "main": [
+        [
+          {
+            "node": "Process inbound email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "ba44b515-2a6f-5cc8-9672-72061289a1cd",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

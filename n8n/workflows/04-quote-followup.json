@@ -1,0 +1,511 @@
+{
+  "id": "td04FollowUpSeq0",
+  "name": "04 · Quote follow-up sequence",
+  "active": true,
+  "nodes": [
+    {
+      "id": "aa3ec0e0-80d2-5a4d-95ae-a6cc2a809277",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 04 · Quote follow-up sequence\nEvery 15 minutes: **24 h** WhatsApp nudge → **72 h** email → **7 days** last call → lead marked *lost (no response)*.\nStops automatically when the customer replies (inbound workflows move the lead to Negotiation), books or opts out.\nMarketing messages wait for **09:00–21:00 customer time** (quiet hours are reported as deferred).",
+        "width": 560,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "037ed678-b215-570c-8c65-c5712455836d",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        68.0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "713982da-22a7-5ee9-9b11-6f73be1f8e22",
+      "name": "Run now (dashboard)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        306.0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-quote-followup",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "7b4684ef-a620-5791-96b2-42d805f8dec8",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "5b8dc34c-7caa-565d-a0b4-29848654c17c",
+      "name": "Get due work",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CRM_URL }}/api/automation/followups-due",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "01679251-f5f9-5729-994e-c273a85d8c0a",
+      "name": "One item per job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        68.0
+      ],
+      "parameters": {
+        "jsCode": "// one item per piece of due work; none → nothing downstream runs\nreturn ($json.items || []).map(i => ({ json: i }));"
+      }
+    },
+    {
+      "id": "94833cf0-0e83-536e-affd-a5de552f8082",
+      "name": "Send, close or defer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        68.0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "6c71b8a9-0c10-5134-875b-4e4279959fa0",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "send",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "send"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "57938be0-716f-5abb-8e41-efed848df331",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "close",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "close"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1caf8070-098e-5e97-b0ad-edd26fc81f7e",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "defer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "defer"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "432832ac-5c69-5197-95cf-ccf9775ccca4",
+      "name": "Follow-up message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -34.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: $json.template, lead_id: $json.lead_id, channels: [$json.channel], workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "d39c1b83-909a-58a1-bbd5-ef976817b004",
+      "name": "Send follow-up",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        -34.0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "57f0972f-f2ae-552a-8a82-ea4a81765f29",
+      "name": "Followed-up leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -34.0
+      ],
+      "parameters": {
+        "jsCode": "return $('Follow-up message').all().map(i => ({ json: { lead_id: i.json.lead_id } }));"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "61743838-f5e0-582b-a83e-54f35b520dcb",
+      "name": "Advance sequence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        -34.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/followups/{{ $json.lead_id }}/advance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "702f50a0-c22e-5152-b1b2-25ae373a7906",
+      "name": "Close as lost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/followups/{{ $json.lead_id }}/advance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2eaee2d7-aca3-5ce5-91c8-a9d9c7ca9cd2",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "const items = $('Get due work').first().json.items || [];\n\nreturn { json: { items: items.length, summary: `Follow-ups: ${items.filter(i => i.action === 'send').length} sent, ${items.filter(i => i.action === 'close').length} closed, ${items.filter(i => i.action === 'defer').length} deferred (quiet hours)` } };"
+      }
+    },
+    {
+      "id": "9c11f531-aa33-5466-ac8c-851d8f3a489f",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'quote-followup', status: 'success', items: $json.items, execution_id: $execution.id, note: $json.summary }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c934dc44-4475-5a68-b427-f73ce027282e",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Summary').first().json }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Get due work",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get due work": {
+      "main": [
+        [
+          {
+            "node": "One item per job",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per job": {
+      "main": [
+        [
+          {
+            "node": "Send, close or defer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send, close or defer?": {
+      "main": [
+        [
+          {
+            "node": "Follow-up message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Close as lost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-up message": {
+      "main": [
+        [
+          {
+            "node": "Send follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send follow-up": {
+      "main": [
+        [
+          {
+            "node": "Followed-up leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Followed-up leads": {
+      "main": [
+        [
+          {
+            "node": "Advance sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "f7b2be80-416a-578b-bcde-cbb726929444",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

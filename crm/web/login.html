@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · TripDesk CRM</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/public.css?v=1"></head>
+<body><main class="pub"><div class="brand"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0ea5a4"/><path d="M7 19l18-8-7 13-2-5z" fill="#fff"/></svg><span>TripDesk<small>Flights · Holidays · Hotels · Cruises</small></span></div>
+<section class="box"><h1>Sign in to TripDesk CRM</h1><p class="lead">Sales pipeline and automation for the travel team.</p>
+<div class="hint" id="demoHint" hidden></div>
+<form id="f" style="margin-top:14px"><label class="field">Email<input name="email" type="email" required autocomplete="username"></label>
+<label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label>
+<div class="err" id="err" role="alert"></div><button class="btn primary" style="justify-content:center;padding:10px">Sign in</button></form>
+<p class="foot">Customer enquiry form: <a href="/enquire">/enquire</a></p></section></main>
+<script>
+(async()=>{const r=await fetch("/api/auth/demo").then(r=>r.json()).catch(()=>({}));
+if(r.enabled){const h=document.getElementById("demoHint");h.hidden=false;h.innerHTML='Demo access: <b>'+r.email+'</b> / <b>'+r.password+'</b> <button type="button" class="btn sm" id="fill" style="margin-left:6px">Use demo login</button>';
+document.getElementById("fill").onclick=()=>{f.email.value=r.email;f.password.value=r.password;f.requestSubmit()}}})();
+const f=document.getElementById("f");f.addEventListener("submit",async e=>{e.preventDefault();const b=f.querySelector("button[type=submit],button:not([type])");b.disabled=true;
+const res=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:f.email.value,password:f.password.value})});
+if(res.ok){location.href="/"}else{const j=await res.json().catch(()=>({}));document.getElementById("err").textContent=j.detail||"Sign in failed";b.disabled=false}});
+</script></body></html>

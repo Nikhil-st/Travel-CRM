@@ -1,0 +1,234 @@
+{
+  "id": "td07BookingConfr",
+  "name": "07 · Booking confirmation",
+  "active": true,
+  "nodes": [
+    {
+      "id": "46856ab4-006d-52e3-89e1-c9f8b2782774",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 07 · Booking confirmation\nCRM event when a lead is booked: confirmation email + WhatsApp, and two tasks for the agent\n(traveller documents within 24 h, balance follow-up 3 days before it is due).",
+        "width": 520,
+        "height": 170,
+        "color": 4
+      }
+    },
+    {
+      "id": "a393da65-10ec-5e62-8fe7-374c0c6794e9",
+      "name": "CRM event: booking.confirmed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "booking-confirmed",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "0e365818-79bb-5ff2-8699-75d71c43d369",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "3e3ae83b-da3e-5d0c-b574-9ca0be7d1153",
+      "name": "Confirmation messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { template: 'booking_confirmed', lead_id: $json.body.lead_id, booking_id: $json.body.booking_id, channels: ['email', 'whatsapp'], workflow: $workflow.name } }];"
+      }
+    },
+    {
+      "id": "24237c05-9095-55b8-ae45-4e37cdfe58f8",
+      "name": "Send confirmation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "e4d6b1e4-0a4b-5ae6-8287-79d249a1c764",
+      "name": "Task: traveller documents",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/tasks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ lead_id: $('CRM event: booking.confirmed').first().json.body.lead_id, title: 'Collect passport copies & traveller details', due_in_minutes: 1440, priority: 'normal' }) }}"
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e1157ae4-fb9e-5e55-87eb-5293edb7e942",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'booking-confirmed', status: 'success', items: 1, execution_id: $execution.id, note: 'booking ' + $('CRM event: booking.confirmed').first().json.body.booking_id }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9170994b-d6bc-595c-8ee4-1a7a4532d9d1",
+      "name": "Done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        170
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true } }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "CRM event: booking.confirmed": {
+      "main": [
+        [
+          {
+            "node": "Confirmation messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmation messages": {
+      "main": [
+        [
+          {
+            "node": "Send confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send confirmation": {
+      "main": [
+        [
+          {
+            "node": "Task: traveller documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task: traveller documents": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "ac5e83af-ed9d-501b-a255-0bfb76535eff",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

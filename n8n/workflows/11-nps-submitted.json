@@ -1,0 +1,233 @@
+{
+  "id": "td11NpsRouter000",
+  "name": "11 · NPS router",
+  "active": true,
+  "nodes": [
+    {
+      "id": "16f237d8-0059-5faf-ab42-329a663a5200",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 11 · NPS router\nCRM event when a customer submits feedback.\n**9-10 promoter** → review request · **7-8 passive** → thank-you ·\n**0-6 detractor** → apology, manager email and a service-recovery task due in 24 h.",
+        "width": 520,
+        "height": 180,
+        "color": 4
+      }
+    },
+    {
+      "id": "13187d84-496e-5dfc-85a7-752eff4511c8",
+      "name": "CRM event: nps.submitted",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nps-submitted",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "firstEntryJson",
+        "authentication": "headerAuth"
+      },
+      "webhookId": "6962b0df-6da5-546d-ab6a-affe3ab91c2d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "tdCrmWebhookAuth",
+          "name": "CRM automation key"
+        }
+      }
+    },
+    {
+      "id": "1deef026-6953-5584-857a-afe880342e6a",
+      "name": "Classify score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/nps/{{ $json.body.booking_id }}/route",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "96bfd476-25ce-5865-8810-5bdd2b7f531b",
+      "name": "Messages for the group",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "jsCode": "const r = $json; const base = { lead_id: r.lead_id, booking_id: r.booking_id, workflow: $workflow.name };\nif (r.group === 'promoter') return [{ json: { ...base, template: 'nps_promoter' } }];\nif (r.group === 'passive') return [{ json: { ...base, template: 'nps_passive' } }];\nreturn [{ json: { ...base, template: 'nps_detractor' } }, { json: { ...base, template: 'manager_detractor' } }];"
+      }
+    },
+    {
+      "id": "4723de3b-c6c9-504b-a3ae-f20f9b01375a",
+      "name": "Send",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        170
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "9b398fb7-f9aa-5cb1-9b30-b387d8c33376",
+      "name": "Record run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'nps-submitted', status: 'success', items: 1, execution_id: $execution.id, note: 'NPS ' + $('Classify score').first().json.nps + ' → ' + $('Classify score').first().json.group }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "872f8e9b-ccc4-567f-95b2-fdcf40351366",
+      "name": "Done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        170
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { ok: true, group: $('Classify score').first().json.group } }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "CRM event: nps.submitted": {
+      "main": [
+        [
+          {
+            "node": "Classify score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify score": {
+      "main": [
+        [
+          {
+            "node": "Messages for the group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Messages for the group": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send": {
+      "main": [
+        [
+          {
+            "node": "Record run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record run": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "a3fcfc21-9ca3-556b-a01a-6bd3ef04711c",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

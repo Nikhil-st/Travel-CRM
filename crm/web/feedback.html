@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How was your trip? · TripDesk</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/public.css?v=1"></head>
+<body><main class="pub"><div class="brand"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0ea5a4"/><path d="M7 19l18-8-7 13-2-5z" fill="#fff"/></svg><span>TripDesk<small>Flights · Holidays · Hotels · Cruises</small></span></div><section class="box" id="box"><p class="lead">Loading…</p></section></main>
+<script>
+const token=location.pathname.split("/").pop(),box=document.getElementById("box");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+(async()=>{const r=await fetch("/api/public/feedback/"+encodeURIComponent(token));if(!r.ok){box.innerHTML='<h1>Link not valid</h1><p class="lead">This feedback link has expired or is incorrect.</p>';return}
+const i=await r.json();if(i.done){box.innerHTML='<div class="ok"><h1 style="font-size:19px">Thanks, '+esc(i.first_name)+'!</h1><p style="margin:6px 0 0">We already have your feedback.</p></div>';return}
+box.innerHTML='<h1>Welcome back, '+esc(i.first_name)+'!</h1><p class="lead">How likely are you to recommend TripDesk to a friend, after <b>'+esc(i.package)+'</b>?</p><form id="f"><div class="nps" role="radiogroup" aria-label="Score from 0 to 10">'+[...Array(11).keys()].map(n=>'<label><input type="radio" name="nps" value="'+n+'" required><span>'+n+'</span></label>').join("")+'</div><div class="scale"><span>Not likely</span><span>Very likely</span></div><label class="field">What made the difference? (optional)<textarea name="comment" rows="3" maxlength="2000"></textarea></label><div class="err" id="err"></div><button class="btn primary" style="justify-content:center;padding:11px">Send feedback</button></form>';
+const f=document.getElementById("f");f.addEventListener("submit",async e=>{e.preventDefault();const d=new FormData(f);if(!d.get("nps")){document.getElementById("err").textContent="Please choose a score.";return}
+const res=await fetch("/api/public/feedback/"+encodeURIComponent(token),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nps:+d.get("nps"),comment:d.get("comment")||""})});
+if(res.ok){box.innerHTML='<div class="ok"><h1 style="font-size:19px">Thank you! 🙏</h1><p style="margin:6px 0 0">Your feedback goes straight to our team.</p></div>'}else{const j=await res.json().catch(()=>({}));document.getElementById("err").textContent=j.detail||"Something went wrong"}})})();
+</script></body></html>

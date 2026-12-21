@@ -1,0 +1,546 @@
+{
+  "id": "td05InboundWApp0",
+  "name": "05 · Inbound WhatsApp",
+  "active": true,
+  "nodes": [
+    {
+      "id": "82ccbc3c-f919-57d5-a201-6708d78c767a",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 05 · Inbound WhatsApp (Meta webhook)\n**GET** answers Meta's verification handshake (`WHATSAPP_VERIFY_TOKEN`).\n**POST** acknowledges immediately, verifies the `X-Hub-Signature-256` signature, then for every message:\nlogs it on the lead, pauses follow-ups, opens a reply task and alerts the agent. `STOP` opts the customer out.\nUnknown numbers become new leads.",
+        "width": 560,
+        "height": 220,
+        "color": 4
+      }
+    },
+    {
+      "id": "d90154d9-d15e-5297-b419-c4331b527a64",
+      "name": "Meta verification (GET)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "whatsapp",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "76e8980a-4319-5c92-b5c3-7417225191e4"
+    },
+    {
+      "id": "aaaac2b7-bc52-585d-9052-ef204ddae9a9",
+      "name": "Token matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a6f1ee6-bca8-5721-8e57-f20c19d69e22",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "rightValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "34cc4926-db87-58e7-911d-6ebaf81e09f4",
+      "name": "Return challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        -68.0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "95d8e679-90a0-52a6-aa34-4b8b14f33c21",
+      "name": "Forbidden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        102.0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ 'forbidden' }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "f56d11e6-c094-5728-a6c9-9ae0450ef13b",
+      "name": "Meta messages (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        340
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "5313695e-af4d-5e65-8adf-47f46bb0db93"
+    },
+    {
+      "id": "79d5e08b-ca59-574e-80b7-f4fe9fcd0cb3",
+      "name": "Verify + extract messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        340
+      ],
+      "parameters": {
+        "jsCode": "// Verify Meta's signature (when WHATSAPP_APP_SECRET is set) and extract text messages.\nconst crypto = require('crypto');\nconst secret = $env.WHATSAPP_APP_SECRET;\nconst raw = $binary?.data?.data ? Buffer.from($binary.data.data, 'base64') : Buffer.from(JSON.stringify($json.body || {}));\nif (secret) {\n  const sig = ($json.headers['x-hub-signature-256'] || '').replace('sha256=', '');\n  const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\n  if (!sig || sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {\n    throw new Error('Invalid WhatsApp webhook signature');\n  }\n}\nconst body = $json.body || JSON.parse(raw.toString() || '{}');\nconst out = [];\nfor (const entry of body.entry || []) for (const ch of entry.changes || []) {\n  const v = ch.value || {};\n  const names = Object.fromEntries((v.contacts || []).map(c => [c.wa_id, c.profile?.name]));\n  for (const m of v.messages || []) {\n    const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type} message]`;\n    out.push({ json: { channel: 'whatsapp', sender: '+' + m.from, name: names[m.from] || null, text, provider_id: m.id } });\n  }\n}\nreturn out;  // status callbacks (delivered/read) carry no messages and stop here"
+      }
+    },
+    {
+      "id": "9c0dc6d6-633d-50ef-be04-7f5e01aa6492",
+      "name": "Record on lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/inbound",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: 'whatsapp', sender: $json.sender, text: $json.text, provider_id: $json.provider_id }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "071a0cc7-4a22-5ee5-bc36-8739e84d6365",
+      "name": "What next?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        340
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "efacc913-1e19-5027-8100-6082abd63c01",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "notify_agent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "notify_agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ea1d34e2-1c73-597b-8565-583754cbc44d",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "opt_out",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "opt_out"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "22d59989-cef6-5e87-8584-3e471805d967",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "new_lead",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new_lead"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cecc1dc7-758b-53ca-98f1-88e847bef5f4",
+      "name": "Agent alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        237.99999999999997
+      ],
+      "parameters": {
+        "jsCode": "const src = $('Verify + extract messages').item.json;\nreturn { json: { template: 'agent_inbound_reply', lead_id: $json.lead_id, channels: ['whatsapp'], workflow: $workflow.name,\n  vars: { inbound_text: String(src.text).slice(0, 300), channel_label: 'WhatsApp' } } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "029bc6bf-8851-5d38-9118-4406a62c846a",
+      "name": "Opt-out confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        408.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'optout_confirm', lead_id: $json.lead_id, channels: ['whatsapp'], vars: {  }, workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "15b9a76d-1327-5cc9-bce6-2ff175a59ca3",
+      "name": "Create lead from WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        578.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/leads/upsert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('Verify + extract messages').item.json.name || ('WhatsApp ' + $('Verify + extract messages').item.json.sender), phone: $('Verify + extract messages').item.json.sender, source: 'whatsapp', notes: $('Verify + extract messages').item.json.text }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d623e2a0-9087-5c56-b80e-25f7a414aae9",
+      "name": "Assign new lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        578.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/leads/{{ $json.lead.id }}/assign",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ '{}' }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "0d775935-2382-5f6b-92a1-201f40b34665",
+      "name": "Welcome new contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        578.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { template: 'agent_new_lead', lead_id: $json.lead_id, channels: ['whatsapp'], workflow: $workflow.name } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "4898fa0d-d4b8-56b0-9c6d-cf1424db8dcf",
+      "name": "Send",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        340
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "td90SendMessage0",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Meta verification (GET)": {
+      "main": [
+        [
+          {
+            "node": "Token matches?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token matches?": {
+      "main": [
+        [
+          {
+            "node": "Return challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meta messages (POST)": {
+      "main": [
+        [
+          {
+            "node": "Verify + extract messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify + extract messages": {
+      "main": [
+        [
+          {
+            "node": "Record on lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record on lead": {
+      "main": [
+        [
+          {
+            "node": "What next?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What next?": {
+      "main": [
+        [
+          {
+            "node": "Agent alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Opt-out confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create lead from WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create lead from WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Assign new lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign new lead": {
+      "main": [
+        [
+          {
+            "node": "Welcome new contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent alert": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Opt-out confirmation": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Welcome new contact": {
+      "main": [
+        [
+          {
+            "node": "Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "td99ErrorHandler"
+  },
+  "pinData": {},
+  "versionId": "c9edf8f7-71eb-5aff-bd78-def375582db8",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

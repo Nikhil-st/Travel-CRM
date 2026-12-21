@@ -1,0 +1,571 @@
+{
+  "id": "td90SendMessage0",
+  "name": "90 · Send message (shared)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "40622463-251e-5b8f-95ce-25b75ca7b88d",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "parameters": {
+        "content": "## 90 · Send message\nOne delivery path for every message in the system.\n\n1. **Prepare** — the CRM renders the template and applies the rules (opt-out, quiet hours, missing contact, 24 h de-duplication).\n2. **Route** — WhatsApp Cloud API / Gmail when the channel is live, otherwise the demo outbox.\n3. **Deliver** — 3 attempts with backoff; failures go to the error output, never lost.\n4. **Log** — every attempt is recorded on the lead timeline and in Messages.\n\nGo live: open the *WhatsApp Cloud API* and *Gmail account* credentials, connect them, then set `WHATSAPP_LIVE` / `GMAIL_LIVE` on the CRM.",
+        "width": 560,
+        "height": 300,
+        "color": 5
+      }
+    },
+    {
+      "id": "3a5ea6bf-703f-55f1-8257-8ee0d92793cd",
+      "name": "When called by a workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        170
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "be727d0b-fcb0-5c0f-8ead-6c948b79cdc1",
+      "name": "Prepare messages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/messages/prepare",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: $json.template, lead_id: $json.lead_id ?? null, booking_id: $json.booking_id ?? null, channels: $json.channels ?? null, vars: $json.vars ?? {}, workflow: $json.workflow ?? null }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "cb2b9556-22a9-56c5-9c67-35d2dd6f7691",
+      "name": "One item per message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        170
+      ],
+      "parameters": {
+        "jsCode": "return items.flatMap(i => (i.json.messages || []).map(m => ({ json: m })));"
+      }
+    },
+    {
+      "id": "ee767ef7-0d1b-56ae-8d57-de0c486729d5",
+      "name": "Choose route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        170
+      ],
+      "parameters": {
+        "jsCode": "const m = $json;\nlet route = 'demo';\nif (m.skip) route = 'skip';\nelse if (m.live && m.channel === 'whatsapp') route = 'whatsapp';\nelse if (m.live && m.channel === 'email') route = 'email';\nreturn { json: { ...m, route } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "e05e3892-f705-5bc3-b24a-e91c6a388c21",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        170
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f49327b3-0f6a-59d9-abb4-f339dd80ad56",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "whatsapp",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "whatsapp"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3caf004f-1c67-5dc9-96b8-80438aabf53a",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8f82865f-651b-5728-92cf-707993ca69ae",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "demo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "demo"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "33ded4f2-ca84-54b8-94d3-d7ce8185a6e2",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "skip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "skip"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0a234434-41fd-5ccc-8d42-6eb57f824b4e",
+      "name": "WhatsApp Cloud API",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $env.WHATSAPP_PHONE_NUMBER_ID }}",
+        "recipientPhoneNumber": "={{ $json.wa_to }}",
+        "textBody": "={{ $json.body }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "tdWhatsAppCred01",
+          "name": "WhatsApp Cloud API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "e0a54c79-bfbf-5841-a928-a6cafb16b046",
+      "name": "Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        170
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tdGmailOAuthCred",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f3d22e0a-da93-5241-a047-314273ef9d13",
+      "name": "Delivered (WhatsApp)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -68.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { ...$('Choose route').item.json, status: 'sent', provider_id: $json.messages?.[0]?.id ?? null } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "67af0705-320c-5a28-b2ad-abf38cf94e23",
+      "name": "Delivered (Gmail)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        102.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { ...$('Choose route').item.json, status: 'sent', provider_id: $json.id ?? null } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "91a1d93c-8c37-553d-9e3b-f832e45fcd35",
+      "name": "Delivery failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        272.0
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.error;\nconst msg = typeof e === 'string' ? e : (e?.message || e?.description || 'delivery failed');\nreturn { json: { ...$('Choose route').item.json, status: 'failed', error: String(msg).slice(0, 500) } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "2ce776cc-9fbb-5ab5-ac29-28138016e565",
+      "name": "Demo outbox",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        374.00000000000006
+      ],
+      "parameters": {
+        "jsCode": "return { json: { ...$json, status: 'simulated' } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "782e3649-3dec-5b26-8371-c60d8d7b79eb",
+      "name": "Skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        544.0
+      ],
+      "parameters": {
+        "jsCode": "return { json: { ...$json, status: 'skipped' } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "87ce54a1-a6c2-502b-ad98-0a2325d796e1",
+      "name": "Log message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_URL }}/api/automation/messages/log",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ lead_id: $json.lead_id, channel: $json.channel, template: $json.template, to: $json.to, subject: $json.subject, body: $json.body, status: $json.status, live: !!$json.live, provider_id: $json.provider_id ?? null, error: $json.error ?? null, skip_reason: $json.skip_reason ?? null, workflow: $json.workflow, audience: $json.audience }) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "b085c380-2cad-58e7-bb6d-87a433b0d481",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        170
+      ],
+      "parameters": {
+        "jsCode": "return items.map((i, n) => { const m = $('Route').all()[n]?.json || {};\n  return { json: { message_id: i.json.id, status: i.json.status } }; });"
+      }
+    }
+  ],
+  "connections": {
+    "When called by a workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare messages": {
+      "main": [
+        [
+          {
+            "node": "One item per message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per message": {
+      "main": [
+        [
+          {
+            "node": "Choose route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose route": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp Cloud API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Demo outbox",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Cloud API": {
+      "main": [
+        [
+          {
+            "node": "Delivered (WhatsApp)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delivery failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail": {
+      "main": [
+        [
+          {
+            "node": "Delivered (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delivery failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivered (WhatsApp)": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivered (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery failed": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo outbox": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skipped": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log message": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "versionId": "2e873669-b3ba-5f6d-b42e-725c5e1fba86",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
